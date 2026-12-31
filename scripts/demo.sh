@@ -104,20 +104,15 @@ adb shell dumpsys window windows | grep -i "Window{.*smallassistant" | head -4 |
 
 # the app logs where it placed the bubble; the icon is 56dp inside a 72dp view
 adb shell wm size; adb shell wm density
-BPOS=$(adb logcat -d -s SmallAssistant:I | grep -o "bubble at [0-9-]*,[0-9-]*" | tail -1 | sed 's/bubble at //')
-BDENS=$(adb logcat -d -s SmallAssistant:I | grep -o "density [0-9.]*" | tail -1 | awk '{print int($2)}')
-if [ -n "$BPOS" ] && [ -n "$BDENS" ]; then
-  BX0=$(echo "$BPOS" | cut -d, -f1); BY0=$(echo "$BPOS" | cut -d, -f2)
-  if [ "$BDENS" -ge 10 ] 2>/dev/null; then
-    CX=$(( BX0 + 36 * BDENS / 160 )); CY=$(( BY0 + 36 * BDENS / 160 ))
-  else
-    CX=$(( BX0 + 36 * BDENS )); CY=$(( BY0 + 36 * BDENS ))
-  fi
+CENTER=$(adb logcat -d -s SmallAssistant:I | grep -o "bubble center [0-9]*,[0-9]*" | tail -1 | sed 's/bubble center //')
+if [ -n "$CENTER" ]; then
+  CX=$(echo "$CENTER" | cut -d, -f1); CY=$(echo "$CENTER" | cut -d, -f2)
 else
-  D=$(adb shell wm density | tr -dc '0-9'); [ -z "$D" ] && D=240
-  CX=$(( 36 * D / 160 )); CY=$(( 1000 + 36 * D / 160 ))
+  BPOS=$(adb logcat -d -s SmallAssistant:I | grep -o "bubble at [0-9-]*,[0-9-]*" | tail -1 | sed 's/bubble at //')
+  BX0=$(echo "$BPOS" | cut -d, -f1); BY0=$(echo "$BPOS" | cut -d, -f2)
+  CX=$(( BX0 + 72 )); CY=$(( BY0 + 72 ))
 fi
-echo "bubble center: $CX,$CY (logged at $BPOS density $BDENS)"
+echo "bubble center: $CX,$CY"
 
 adb shell screenrecord --time-limit 80 --bit-rate 6000000 /sdcard/demo.mp4 &
 REC=$!
@@ -142,14 +137,20 @@ MODE=panel
 adb shell input tap "$CX" "$CY"
 sleep 3
 adb shell dumpsys window windows | grep -i "Window{.*smallassistant" | head -4 || true
-adb shell input text 'read%sscreen'
-sleep 1
-adb shell input keyevent 66
-sleep 5
-if adb shell dumpsys window windows | grep -ci "Window{.*smallassistant" | grep -q "^3"; then
-  echo "PANEL_MODE_OK"
+WCOUNT=$(adb shell dumpsys window windows | grep -ci "Window{.*smallassistant")
+echo "smallassistant windows: $WCOUNT"
+if [ "$WCOUNT" -lt 3 ]; then
+  echo "PANEL_MODE_FAILED -> using the in-app command box"
+  MODE=box
+  adb shell am start -n "$PKG/.MainActivity"
+  sleep 3
+  run_in_app 'read%sscreen' 5
 else
-  echo "PANEL_MODE_UNCONFIRMED"
+  adb shell input text 'read%sscreen'
+  sleep 1
+  adb shell input keyevent 66
+  sleep 5
+  echo "PANEL_MODE_OK"
 fi
 
 # 4) camera, back lens, take a photo

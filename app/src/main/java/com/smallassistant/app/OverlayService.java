@@ -270,6 +270,13 @@ public class OverlayService extends Service implements ResultBus.Listener {
 
         try {
             windowManager.addView(bubbleView, bubbleParams);
+            bubbleView.post(() -> {
+                int[] location = new int[2];
+                bubbleView.getLocationOnScreen(location);
+                int centerX = location[0] + bubbleView.getWidth() / 2;
+                int centerY = location[1] + bubbleView.getHeight() / 2;
+                android.util.Log.i("SmallAssistant", "bubble center " + centerX + "," + centerY);
+            });
         } catch (Exception e) {
             Toast.makeText(this, "مقدرتش أعرض البكرة", Toast.LENGTH_LONG).show();
             stopSelf();
