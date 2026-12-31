@@ -108,7 +108,11 @@ BPOS=$(adb logcat -d -s SmallAssistant:I | grep -o "bubble at [0-9-]*,[0-9-]*" |
 BDENS=$(adb logcat -d -s SmallAssistant:I | grep -o "density [0-9.]*" | tail -1 | awk '{print int($2)}')
 if [ -n "$BPOS" ] && [ -n "$BDENS" ]; then
   BX0=$(echo "$BPOS" | cut -d, -f1); BY0=$(echo "$BPOS" | cut -d, -f2)
-  CX=$(( BX0 + 36 * BDENS / 160 )); CY=$(( BY0 + 36 * BDENS / 160 ))
+  if [ "$BDENS" -ge 10 ] 2>/dev/null; then
+    CX=$(( BX0 + 36 * BDENS / 160 )); CY=$(( BY0 + 36 * BDENS / 160 ))
+  else
+    CX=$(( BX0 + 36 * BDENS )); CY=$(( BY0 + 36 * BDENS ))
+  fi
 else
   D=$(adb shell wm density | tr -dc '0-9'); [ -z "$D" ] && D=240
   CX=$(( 36 * D / 160 )); CY=$(( 1000 + 36 * D / 160 ))
@@ -134,48 +138,37 @@ panel_focus() {
 }
 
 MODE=panel
-# 3) first command through the floating panel
+# 3) first command through the floating panel: read the screen
 adb shell input tap "$CX" "$CY"
 sleep 3
 adb shell dumpsys window windows | grep -i "Window{.*smallassistant" | head -4 || true
-adb shell input text 'open%ssettings'
+adb shell input text 'read%sscreen'
 sleep 1
 adb shell input keyevent 66
-sleep 8
-if adb shell dumpsys window | grep -i mCurrentFocus | grep -qi settings; then
+sleep 5
+if adb shell dumpsys window windows | grep -ci "Window{.*smallassistant" | grep -q "^3"; then
   echo "PANEL_MODE_OK"
 else
-  echo "PANEL_MODE_FAILED -> using the in-app command box"
-  MODE=box
-  adb shell am start -n "$PKG/.MainActivity"
-  sleep 3
-  run_in_app 'open%ssettings' 8
-fi
-adb shell dumpsys window | grep -i mCurrentFocus || true
-
-# 4) back
-if [ "$MODE" = "panel" ]; then
-  panel_focus
-  adb shell input text 'back'; sleep 1; adb shell input keyevent 66; sleep 5
-else
-  adb shell am start -n "$PKG/.MainActivity"; sleep 2; run_in_app 'back' 5
-fi
-adb shell dumpsys window | grep -i mCurrentFocus || true
-
-# 5) read the screen
-if [ "$MODE" = "panel" ]; then
-  panel_focus
-  adb shell input text 'read%sscreen'; sleep 1; adb shell input keyevent 66; sleep 5
-else
-  adb shell am start -n "$PKG/.MainActivity"; sleep 2; run_in_app 'read%sscreen' 5
+  echo "PANEL_MODE_UNCONFIRMED"
 fi
 
-# 6) camera, back lens, take a photo
+# 4) camera, back lens, take a photo
 if [ "$MODE" = "panel" ]; then
   panel_focus
   adb shell input text 'photo%sback'; sleep 1; adb shell input keyevent 66; sleep 14
 else
-  adb shell am start -n "$PKG/.MainActivity"; sleep 2; run_in_app 'photo%sback' 12
+  adb shell am start -n "$PKG/.MainActivity"; sleep 2; run_in_app 'photo%sback' 14
+fi
+adb shell dumpsys window | grep -i mCurrentFocus || true
+
+# 5) back to the app, then open Settings by command
+adb shell input keyevent 4
+sleep 3
+if [ "$MODE" = "panel" ]; then
+  panel_focus
+  adb shell input text 'open%ssettings'; sleep 1; adb shell input keyevent 66; sleep 8
+else
+  adb shell am start -n "$PKG/.MainActivity"; sleep 2; run_in_app 'open%ssettings' 8
 fi
 adb shell dumpsys window | grep -i mCurrentFocus || true
 
@@ -184,4 +177,4 @@ sleep 2
 wait $REC || true
 adb pull /sdcard/demo.mp4 demo.mp4 || true
 ls -l demo.mp4 || true
-adb logcat -d -s AndroidRuntime:E ActivityManager:W '*:S' | tail -20 || true
+adb logcat -d -s AndroidRuntime:E ActivityManager:W '*:S' | tail -15 || true
