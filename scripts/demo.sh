@@ -17,6 +17,39 @@ adb logcat -c || true
 adb shell appops get "$PKG" SYSTEM_ALERT_WINDOW || true
 adb shell dumpsys accessibility | grep -i -m2 smallassistant || true
 
+tap_id() {
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+  adb shell cat /sdcard/ui.xml > /tmp/ui.xml 2>/dev/null
+  COORDS=$(python3 - "$1" <<'PY2'
+import re, sys
+try:
+    xml = open('/tmp/ui.xml', encoding='utf-8', errors='ignore').read()
+except Exception:
+    sys.exit(0)
+target = sys.argv[1]
+for m in re.finditer(r'resource-id="[^"]*' + target + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml):
+    x1, y1, x2, y2 = map(int, m.groups())
+    print((x1 + x2) // 2, (y1 + y2) // 2)
+    break
+PY2
+)
+  if [ -n "$COORDS" ]; then
+    echo "tap id '$1' at $COORDS"
+    adb shell input tap $COORDS
+  else
+    echo "id '$1' not found"
+  fi
+}
+
+run_in_app() {
+  tap_id commandInput
+  sleep 1
+  adb shell input text "$1"
+  sleep 1
+  tap_id btnRun
+  sleep "$2"
+}
+
 tap_text() {
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
   adb shell cat /sdcard/ui.xml > /tmp/ui.xml 2>/dev/null
@@ -43,7 +76,7 @@ PY
 }
 
 bubble_center() {
-  FRAME=$(adb shell dumpsys window windows | grep -A 40 -i "Window{.*smallassistant" | grep -m1 -o "mFrame=\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]")
+  FRAME=$(adb shell dumpsys window windows | grep -A 120 -i "smallassistant.app}:" | grep -m1 -E "mFrame=\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]")
   if [ -n "$FRAME" ]; then
     echo "$FRAME" | tr -dc '0-9,][' | sed 's/\]\[/,/; s/[][=]//g'
   fi
@@ -61,8 +94,8 @@ sleep 5
 # 1) start the assistant with the real button
 tap_text "تشغيل المساعد"
 sleep 6
-adb shell dumpsys activity services "$PKG" | grep -i overlay || true
-adb shell dumpsys window windows | grep -i "smallassistant" | head -5 || true
+adb shell dumpsys activity services "$PKG" | grep -i "isForeground" || true
+adb shell dumpsys window windows | grep -i "Window{.*smallassistant" | head -4 || true
 
 BC=$(bubble_center)
 if [ -z "$BC" ]; then
@@ -71,41 +104,59 @@ if [ -z "$BC" ]; then
 fi
 X1=$(echo "$BC" | cut -d, -f1); Y1=$(echo "$BC" | cut -d, -f2)
 X2=$(echo "$BC" | cut -d, -f3); Y2=$(echo "$BC" | cut -d, -f4)
-if [ -n "$X2" ] && [ -n "$Y2" ]; then
-  CX=$(( (X1 + X2) / 2 )); CY=$(( (Y1 + Y2) / 2 ))
-else
-  CX=$X1; CY=$Y1
-fi
+if [ -n "$X2" ] && [ -n "$Y2" ]; then CX=$(( (X1 + X2) / 2 )); CY=$(( (Y1 + Y2) / 2 )); else CX=$X1; CY=$Y1; fi
 echo "bubble center: $CX,$CY"
 
-adb shell screenrecord --time-limit 70 --bit-rate 6000000 /sdcard/demo.mp4 &
+adb shell screenrecord --time-limit 80 --bit-rate 6000000 /sdcard/demo.mp4 &
 REC=$!
 sleep 3
 
 # 2) drag the bubble down the screen
-adb shell input swipe "$CX" "$CY" $((CX + 180)) $((CY + 620)) 700
+adb shell input swipe "$CX" "$CY" $((CX + 180)) $((CY + 600)) 700
 sleep 2
-CX=$((CX + 180)); CY=$((CY + 620))
+CX=$((CX + 180)); CY=$((CY + 600))
+echo "bubble moved to: $CX,$CY"
 
-# 3) open the panel and say: open settings
+MODE=panel
+# 3) first command through the floating panel
 adb shell input tap "$CX" "$CY"
 sleep 3
-type_command 'open%ssettings'
-sleep 7
+adb shell input text 'open%ssettings'
+sleep 1
+adb shell input keyevent 66
+sleep 8
+if adb shell dumpsys window | grep -i mCurrentFocus | grep -qi settings; then
+  echo "PANEL_MODE_OK"
+else
+  echo "PANEL_MODE_FAILED -> using the in-app command box"
+  MODE=box
+  adb shell am start -n "$PKG/.MainActivity"
+  sleep 3
+  run_in_app 'open%ssettings' 8
+fi
 adb shell dumpsys window | grep -i mCurrentFocus || true
 
 # 4) back
-type_command 'back'
-sleep 5
+if [ "$MODE" = "panel" ]; then
+  adb shell input text 'back'; sleep 1; adb shell input keyevent 66; sleep 5
+else
+  adb shell am start -n "$PKG/.MainActivity"; sleep 2; run_in_app 'back' 5
+fi
 adb shell dumpsys window | grep -i mCurrentFocus || true
 
 # 5) read the screen
-type_command 'read%sscreen'
-sleep 5
+if [ "$MODE" = "panel" ]; then
+  adb shell input text 'read%sscreen'; sleep 1; adb shell input keyevent 66; sleep 5
+else
+  adb shell am start -n "$PKG/.MainActivity"; sleep 2; run_in_app 'read%sscreen' 5
+fi
 
 # 6) camera, back lens, take a photo
-type_command 'photo%sback'
-sleep 12
+if [ "$MODE" = "panel" ]; then
+  adb shell input text 'photo%sback'; sleep 1; adb shell input keyevent 66; sleep 12
+else
+  adb shell am start -n "$PKG/.MainActivity"; sleep 2; run_in_app 'photo%sback' 12
+fi
 adb shell dumpsys window | grep -i mCurrentFocus || true
 
 adb shell pkill -INT screenrecord || true
