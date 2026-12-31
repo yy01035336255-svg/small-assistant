@@ -125,6 +125,14 @@ sleep 2
 CX=$((CX + 180)); CY=$((CY + 600))
 echo "bubble moved to: $CX,$CY"
 
+panel_focus() {
+  # the panel loses input focus when another app comes to the front: close and reopen it
+  adb shell input tap "$CX" "$CY"
+  sleep 1
+  adb shell input tap "$CX" "$CY"
+  sleep 2
+}
+
 MODE=panel
 # 3) first command through the floating panel
 adb shell input tap "$CX" "$CY"
@@ -147,6 +155,7 @@ adb shell dumpsys window | grep -i mCurrentFocus || true
 
 # 4) back
 if [ "$MODE" = "panel" ]; then
+  panel_focus
   adb shell input text 'back'; sleep 1; adb shell input keyevent 66; sleep 5
 else
   adb shell am start -n "$PKG/.MainActivity"; sleep 2; run_in_app 'back' 5
@@ -155,6 +164,7 @@ adb shell dumpsys window | grep -i mCurrentFocus || true
 
 # 5) read the screen
 if [ "$MODE" = "panel" ]; then
+  panel_focus
   adb shell input text 'read%sscreen'; sleep 1; adb shell input keyevent 66; sleep 5
 else
   adb shell am start -n "$PKG/.MainActivity"; sleep 2; run_in_app 'read%sscreen' 5
@@ -162,7 +172,8 @@ fi
 
 # 6) camera, back lens, take a photo
 if [ "$MODE" = "panel" ]; then
-  adb shell input text 'photo%sback'; sleep 1; adb shell input keyevent 66; sleep 12
+  panel_focus
+  adb shell input text 'photo%sback'; sleep 1; adb shell input keyevent 66; sleep 14
 else
   adb shell am start -n "$PKG/.MainActivity"; sleep 2; run_in_app 'photo%sback' 12
 fi
