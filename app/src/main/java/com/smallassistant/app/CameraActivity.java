@@ -56,6 +56,12 @@ public class CameraActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_camera);
 
+        if (LockState.isLocked(this)) {
+            Toast.makeText(this, LockState.lockedMessage(), Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
+
         SettingsStore settings = new SettingsStore(this);
         String lens = getIntent().getStringExtra(EXTRA_LENS);
         front = "front".equals(lens) || (lens == null && settings.isFrontCamera());

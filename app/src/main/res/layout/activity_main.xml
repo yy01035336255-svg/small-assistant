@@ -52,6 +52,13 @@
             android:text="@string/step_overlay" />
 
         <Button
+            android:id="@+id/btnMic"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="@string/step_mic" />
+
+        <Button
             android:id="@+id/btnStart"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -64,6 +71,46 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:text="@string/stop_assistant" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="22dp"
+            android:text="@string/wake_section"
+            android:textColor="#111111"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <EditText
+            android:id="@+id/wakeWord"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="#FFFFFF"
+            android:hint="@string/wake_hint"
+            android:inputType="text"
+            android:padding="12dp"
+            android:textColor="#111111"
+            android:textColorHint="#999999" />
+
+        <CheckBox
+            android:id="@+id/listenSwitch"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="@string/listen_label"
+            android:textColor="#222222"
+            android:textSize="14sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="#FFF3F3"
+            android:padding="12dp"
+            android:text="@string/safety_note"
+            android:textColor="#B71C1C"
+            android:textSize="13sp" />
 
         <TextView
             android:layout_width="wrap_content"

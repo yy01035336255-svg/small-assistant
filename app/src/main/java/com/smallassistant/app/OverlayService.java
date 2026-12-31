@@ -1,14 +1,22 @@
 package com.smallassistant.app;
 
+import android.animation.ObjectAnimator;
+import android.animation.PropertyValuesHolder;
+import android.animation.ValueAnimator;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.PixelFormat;
 import android.os.Build;
 import android.os.IBinder;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.LayoutInflater;
@@ -20,20 +28,29 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-/** Floating bubble that lives above every app and talks to the command engine. */
+/** Floating bubble above every app: drag it anywhere, talk to it, watch it pulse while it works. */
 public class OverlayService extends Service implements ResultBus.Listener {
 
     public static final String CHANNEL_ID = "assistant_overlay";
+    public static final String ACTION_SHOW_PANEL = "com.smallassistant.app.SHOW_PANEL";
+    public static final String ACTION_REFRESH = "com.smallassistant.app.REFRESH";
     private static final int NOTIFICATION_ID = 42;
 
     private WindowManager windowManager;
     private View bubbleView;
+    private View ringView;
+    private View iconView;
     private View panelView;
     private WindowManager.LayoutParams bubbleParams;
     private EditText input;
     private TextView logView;
     private ScrollView logScroll;
     private CommandEngine engine;
+    private WakeWordListener wakeWord;
+    private ObjectAnimator ringAnimator;
+    private ObjectAnimator iconAnimator;
+    private boolean bubbleVisible = true;
+    private BroadcastReceiver screenReceiver;
 
     @Override
     public void onCreate() {
@@ -48,10 +65,23 @@ public class OverlayService extends Service implements ResultBus.Listener {
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
         addBubble();
         ResultBus.register(this);
+        registerScreenReceiver();
+        wakeWord = new WakeWordListener(this, this::onWakeWord);
+        if (new SettingsStore(this).isListeningEnabled()) {
+            wakeWord.start();
+        }
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null) {
+            String action = intent.getAction();
+            if (ACTION_SHOW_PANEL.equals(action)) {
+                showAssistant();
+            } else if (ACTION_REFRESH.equals(action)) {
+                refreshListening();
+            }
+        }
         return START_STICKY;
     }
 
@@ -63,6 +93,17 @@ public class OverlayService extends Service implements ResultBus.Listener {
     @Override
     public void onDestroy() {
         ResultBus.unregister(this);
+        stopPulse();
+        if (wakeWord != null) {
+            wakeWord.release();
+            wakeWord = null;
+        }
+        if (screenReceiver != null) {
+            try {
+                unregisterReceiver(screenReceiver);
+            } catch (Exception ignored) {
+            }
+        }
         try {
             if (panelView != null && panelView.getParent() != null) {
                 windowManager.removeView(panelView);
@@ -82,6 +123,82 @@ public class OverlayService extends Service implements ResultBus.Listener {
         append("📷 " + text);
     }
 
+    // ------------------------------------------------------ wake word / lock
+
+    private void onWakeWord() {
+        if (!LockState.canWork(this)) {
+            return;
+        }
+        showAssistant();
+        vibrate();
+    }
+
+    private void showAssistant() {
+        if (!bubbleVisible) {
+            setBubbleVisible(true);
+        }
+        if (panelView == null) {
+            openPanel();
+        }
+        startPulse();
+        new android.os.Handler(getMainLooper()).postDelayed(this::stopPulse, 2200);
+    }
+
+    private void refreshListening() {
+        if (wakeWord == null) {
+            return;
+        }
+        if (new SettingsStore(this).isListeningEnabled() && LockState.canWork(this)) {
+            wakeWord.start();
+        } else {
+            wakeWord.stop();
+        }
+    }
+
+    private void registerScreenReceiver() {
+        screenReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                String action = intent.getAction();
+                if (Intent.ACTION_SCREEN_OFF.equals(action) || Intent.ACTION_USER_PRESENT.equals(action)
+                        || Intent.ACTION_SCREEN_ON.equals(action)) {
+                    boolean locked = !LockState.canWork(OverlayService.this);
+                    setBubbleVisible(!locked);
+                    if (wakeWord != null) {
+                        if (locked) {
+                            wakeWord.stop();
+                        } else {
+                            refreshListening();
+                        }
+                    }
+                }
+            }
+        };
+        IntentFilter filter = new IntentFilter();
+        filter.addAction(Intent.ACTION_SCREEN_OFF);
+        filter.addAction(Intent.ACTION_SCREEN_ON);
+        filter.addAction(Intent.ACTION_USER_PRESENT);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(screenReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(screenReceiver, filter);
+        }
+    }
+
+    private void vibrate() {
+        try {
+            Vibrator vibrator = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+            if (vibrator != null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vibrator.vibrate(VibrationEffect.createOneShot(40, VibrationEffect.DEFAULT_AMPLITUDE));
+                } else {
+                    vibrator.vibrate(40);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
     // ------------------------------------------------------------- bubble
 
     private void addBubble() {
@@ -97,6 +214,9 @@ public class OverlayService extends Service implements ResultBus.Listener {
         bubbleParams.y = 380;
 
         bubbleView = LayoutInflater.from(this).inflate(R.layout.overlay_bubble, null);
+        ringView = bubbleView.findViewById(R.id.bubbleRing);
+        iconView = bubbleView.findViewById(R.id.bubbleIcon);
+
         bubbleView.setOnTouchListener(new View.OnTouchListener() {
             private float downX;
             private float downY;
@@ -149,12 +269,71 @@ public class OverlayService extends Service implements ResultBus.Listener {
         }
     }
 
+    private void setBubbleVisible(boolean visible) {
+        if (bubbleView == null || bubbleVisible == visible) {
+            return;
+        }
+        bubbleView.setVisibility(visible ? View.VISIBLE : View.GONE);
+        bubbleVisible = visible;
+        if (!visible) {
+            closePanel();
+        }
+    }
+
+    /** A visible heartbeat: the ring breathes out while the assistant is working. */
+    private void startPulse() {
+        if (ringView == null || ringAnimator != null) {
+            return;
+        }
+        ringAnimator = ObjectAnimator.ofPropertyValuesHolder(ringView,
+                PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.9f),
+                PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.9f),
+                PropertyValuesHolder.ofFloat(View.ALPHA, 0.75f, 0f));
+        ringAnimator.setDuration(950);
+        ringAnimator.setRepeatCount(ValueAnimator.INFINITE);
+        ringAnimator.start();
+
+        iconAnimator = ObjectAnimator.ofPropertyValuesHolder(iconView,
+                PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.12f),
+                PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.12f),
+                PropertyValuesHolder.ofFloat(View.ROTATION, 0f, 10f));
+        iconAnimator.setDuration(420);
+        iconAnimator.setRepeatMode(ValueAnimator.REVERSE);
+        iconAnimator.setRepeatCount(ValueAnimator.INFINITE);
+        iconAnimator.start();
+    }
+
+    private void stopPulse() {
+        if (ringAnimator != null) {
+            ringAnimator.cancel();
+            ringAnimator = null;
+        }
+        if (iconAnimator != null) {
+            iconAnimator.cancel();
+            iconAnimator = null;
+        }
+        if (ringView != null) {
+            ringView.setScaleX(1f);
+            ringView.setScaleY(1f);
+            ringView.setAlpha(0.75f);
+        }
+        if (iconView != null) {
+            iconView.setScaleX(1f);
+            iconView.setScaleY(1f);
+            iconView.setRotation(0f);
+        }
+    }
+
     // -------------------------------------------------------------- panel
 
     private void togglePanel() {
         if (panelView != null) {
             closePanel();
         } else {
+            if (!LockState.canWork(this)) {
+                Toast.makeText(this, LockState.lockedMessage(), Toast.LENGTH_LONG).show();
+                return;
+            }
             openPanel();
         }
     }
@@ -188,7 +367,8 @@ public class OverlayService extends Service implements ResultBus.Listener {
             Toast.makeText(this, "مقدرتش أفتح اللوحة", Toast.LENGTH_SHORT).show();
             return;
         }
-        append("قول أمرك.");
+        String wake = new SettingsStore(this).getWakeWord();
+        append("قول أمرك، أو ناديني بكلمة «" + wake + "».");
         input.requestFocus();
     }
 
@@ -216,7 +396,11 @@ public class OverlayService extends Service implements ResultBus.Listener {
         }
         input.setText("");
         append("أنت: " + text);
-        engine.execute(text, result -> append(result));
+        startPulse();
+        engine.execute(text, result -> {
+            append(result);
+            stopPulse();
+        });
     }
 
     private void append(String text) {
@@ -249,7 +433,7 @@ public class OverlayService extends Service implements ResultBus.Listener {
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
         builder.setContentTitle("المساعد الصغير شغال")
-                .setContentText("دوس على البكرة في أي تطبيق وقول أمرك")
+                .setContentText("دوس على البكرة في أي تطبيق، أو ناديه بكلمة التنبيه")
                 .setSmallIcon(R.drawable.ic_bubble)
                 .setContentIntent(pending)
                 .setOngoing(true);

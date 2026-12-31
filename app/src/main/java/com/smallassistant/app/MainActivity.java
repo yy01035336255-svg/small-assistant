@@ -1,20 +1,26 @@
 package com.smallassistant.app;
 
+import android.Manifest;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
-import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 
-/** Setup screen: permissions, starting the bubble, and the optional model key. */
+/** Setup screen: permissions, wake word, listening switch and the optional model key. */
 public class MainActivity extends AppCompatActivity {
+
+    private static final int REQUEST_MIC = 88;
 
     private TextView statusText;
     private EditText commandInput;
@@ -22,6 +28,8 @@ public class MainActivity extends AppCompatActivity {
     private EditText apiKey;
     private EditText endpoint;
     private EditText model;
+    private EditText wakeWord;
+    private CheckBox listenSwitch;
     private SettingsStore settings;
     private CommandEngine engine;
 
@@ -39,9 +47,13 @@ public class MainActivity extends AppCompatActivity {
         apiKey = findViewById(R.id.apiKey);
         endpoint = findViewById(R.id.endpoint);
         model = findViewById(R.id.model);
+        wakeWord = findViewById(R.id.wakeWord);
+        listenSwitch = findViewById(R.id.listenSwitch);
 
         endpoint.setText(settings.getEndpoint());
         model.setText(settings.getModel());
+        wakeWord.setText(settings.getWakeWord());
+        listenSwitch.setChecked(settings.isListeningEnabled());
         if (settings.hasKey()) {
             apiKey.setHint("المفتاح محفوظ (اكتب مفتاح جديد لتغييره)");
         }
@@ -67,11 +79,22 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
+        findViewById(R.id.btnMic).setOnClickListener(v -> {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+                    == PackageManager.PERMISSION_GRANTED) {
+                Toast.makeText(this, "صلاحية المايك مسموحة", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            ActivityCompat.requestPermissions(this,
+                    new String[]{Manifest.permission.RECORD_AUDIO}, REQUEST_MIC);
+        });
+
         findViewById(R.id.btnStart).setOnClickListener(v -> {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
                 Toast.makeText(this, "فعّل «الظهور فوق التطبيقات» الأول", Toast.LENGTH_LONG).show();
                 return;
             }
+            saveSettings(false);
             Intent service = new Intent(this, OverlayService.class);
             ContextCompat.startForegroundService(this, service);
             Toast.makeText(this, "المساعد اشتغل — البكرة ظهرت", Toast.LENGTH_SHORT).show();
@@ -92,16 +115,43 @@ public class MainActivity extends AppCompatActivity {
         });
 
         findViewById(R.id.btnSaveKey).setOnClickListener(v -> {
-            String key = apiKey.getText().toString().trim();
-            if (!key.isEmpty()) {
-                settings.setApiKey(key);
-                apiKey.setText("");
-                apiKey.setHint("المفتاح محفوظ (اكتب مفتاح جديد لتغييره)");
-            }
-            settings.setEndpoint(endpoint.getText().toString());
-            settings.setModel(model.getText().toString());
+            saveSettings(true);
             Toast.makeText(this, "تم الحفظ", Toast.LENGTH_SHORT).show();
         });
+    }
+
+    private void saveSettings(boolean notifyService) {
+        String key = apiKey.getText().toString().trim();
+        if (!key.isEmpty()) {
+            settings.setApiKey(key);
+            apiKey.setText("");
+            apiKey.setHint("المفتاح محفوظ (اكتب مفتاح جديد لتغييره)");
+        }
+        settings.setEndpoint(endpoint.getText().toString());
+        settings.setModel(model.getText().toString());
+        settings.setWakeWord(wakeWord.getText().toString());
+        settings.setListeningEnabled(listenSwitch.isChecked());
+        if (notifyService) {
+            Intent refresh = new Intent(this, OverlayService.class);
+            refresh.setAction(OverlayService.ACTION_REFRESH);
+            try {
+                startService(refresh);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions,
+                                           @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_MIC) {
+            boolean granted = grantResults.length > 0
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            Toast.makeText(this, granted ? "تم السماح للمايك" : "المايك مرفوض — كلمة التنبيه مش هتشتغل",
+                    Toast.LENGTH_LONG).show();
+            refreshStatus();
+        }
     }
 
     @Override
@@ -113,8 +163,15 @@ public class MainActivity extends AppCompatActivity {
     private void refreshStatus() {
         boolean access = AssistantAccessibilityService.isReady() || accessibilityEnabledInSettings();
         boolean overlay = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this);
+        boolean mic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED;
+        boolean camera = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+                == PackageManager.PERMISSION_GRANTED;
         statusText.setText("صلاحية الوصول: " + (access ? "شغالة ✅" : "مقفولة ❌")
                 + "\nالظهور فوق التطبيقات: " + (overlay ? "مسموح ✅" : "مرفوض ❌")
+                + "\nالمايك (كلمة التنبيه): " + (mic ? "مسموح ✅" : "مرفوض ❌")
+                + "\nالكاميرا: " + (camera ? "مسموح ✅" : "لسه متطلبتش ❌")
+                + "\nكلمة التنبيه: " + (listenSwitch.isChecked() ? "السماع شغال ✅" : "السماع مقفول ⏸")
                 + "\nالفهم العميق: " + (settings.hasKey() ? "مفتاح محفوظ ✅" : "من غير مفتاح (الأوامر المحلية شغالة)"));
     }
 

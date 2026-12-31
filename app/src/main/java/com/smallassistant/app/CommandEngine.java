@@ -53,6 +53,10 @@ public class CommandEngine {
             callback.onResult("اكتب أمر الأول.");
             return;
         }
+        if (LockState.isLocked(context)) {
+            callback.onResult(LockState.lockedMessage());
+            return;
+        }
         List<Step> steps = parseLocally(text);
         if (steps != null && !steps.isEmpty()) {
             runSteps(steps, 0, new ArrayList<>(), callback);
@@ -215,6 +219,11 @@ public class CommandEngine {
             return;
         }
         Step step = steps.get(index);
+        if (LockState.isLocked(context)) {
+            lines.add(LockState.lockedMessage());
+            callback.onResult(String.join("\n", lines));
+            return;
+        }
         if (needsAccessibility(step) && !AssistantAccessibilityService.isReady()) {
             lines.add("صلاحية الوصول مقفولة. افتح التطبيق وفعّلها الأول.");
             callback.onResult(String.join("\n", lines));

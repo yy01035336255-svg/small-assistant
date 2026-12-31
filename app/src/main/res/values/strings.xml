@@ -4,8 +4,13 @@
     <string name="intro">بكرة عايمة فوق أي تطبيق. دوس عليها، اكتب أمرك بالعربي، وهي تنفّذ وترد عليك.</string>
     <string name="step_accessibility">١. صلاحية الوصول</string>
     <string name="step_overlay">٢. الظهور فوق التطبيقات</string>
+    <string name="step_mic">صلاحية المايك (لكلمة التنبيه)</string>
     <string name="step_start">٣. تشغيل المساعد</string>
     <string name="stop_assistant">إيقاف المساعد</string>
+    <string name="wake_section">كلمة التنبيه</string>
+    <string name="wake_hint">اكتب كلمتك (افتراضي: يا مساعد)</string>
+    <string name="listen_label">تشغيل السماع لكلمة التنبيه</string>
+    <string name="safety_note">أمان: المساعد مش بيشتغل على شاشة القفل، ومش بيحاول يفتح التليفون ولا يتخطى الرمز. لازم تفتح التليفون وتعدي الرمز الأول، وبعدها يشتغل.</string>
     <string name="try_it">جرّب أمر من هنا</string>
     <string name="command_hint">مثال: افتح تيك توك · صور · اقرا الشاشة</string>
     <string name="run">نفّذ</string>
