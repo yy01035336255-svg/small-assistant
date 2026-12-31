@@ -214,8 +214,11 @@ public class OverlayService extends Service implements ResultBus.Listener {
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
         bubbleParams.gravity = Gravity.TOP | Gravity.START;
-        bubbleParams.x = 12;
-        bubbleParams.y = 380;
+        android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+        bubbleParams.x = 0;
+        bubbleParams.y = (int) (metrics.heightPixels * 0.35f);
+        android.util.Log.i("SmallAssistant", "bubble at " + bubbleParams.x + "," + bubbleParams.y
+                + " density " + metrics.density);
 
         bubbleView = LayoutInflater.from(this).inflate(R.layout.overlay_bubble, null);
         ringView = bubbleView.findViewById(R.id.bubbleRing);

@@ -22,15 +22,20 @@ tap_id() {
   adb shell cat /sdcard/ui.xml > /tmp/ui.xml 2>/dev/null
   COORDS=$(python3 - "$1" <<'PY2'
 import re, sys
+import xml.etree.ElementTree as ET
 try:
-    xml = open('/tmp/ui.xml', encoding='utf-8', errors='ignore').read()
+    tree = ET.parse('/tmp/ui.xml')
 except Exception:
     sys.exit(0)
 target = sys.argv[1]
-for m in re.finditer(r'resource-id="[^"]*' + target + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml):
-    x1, y1, x2, y2 = map(int, m.groups())
-    print((x1 + x2) // 2, (y1 + y2) // 2)
-    break
+for node in tree.getroot().iter('node'):
+    rid = node.get('resource-id', '')
+    if target in rid:
+        m = re.match(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', node.get('bounds', ''))
+        if m:
+            x1, y1, x2, y2 = map(int, m.groups())
+            print((x1 + x2) // 2, (y1 + y2) // 2)
+            break
 PY2
 )
   if [ -n "$COORDS" ]; then
@@ -97,15 +102,18 @@ sleep 6
 adb shell dumpsys activity services "$PKG" | grep -i "isForeground" || true
 adb shell dumpsys window windows | grep -i "Window{.*smallassistant" | head -4 || true
 
-BC=$(bubble_center)
-if [ -z "$BC" ]; then
-  D=$(adb shell wm density | tr -dc '0-9'); [ -z "$D" ] && D=440
-  BC="$(( 48 * D / 160 )),$(( 416 * D / 160 ))"
+# the app logs where it placed the bubble; the icon is 56dp inside a 72dp view
+adb shell wm size; adb shell wm density
+BPOS=$(adb logcat -d -s SmallAssistant:I | grep -o "bubble at [0-9-]*,[0-9-]*" | tail -1 | sed 's/bubble at //')
+BDENS=$(adb logcat -d -s SmallAssistant:I | grep -o "density [0-9.]*" | tail -1 | awk '{print int($2)}')
+if [ -n "$BPOS" ] && [ -n "$BDENS" ]; then
+  BX0=$(echo "$BPOS" | cut -d, -f1); BY0=$(echo "$BPOS" | cut -d, -f2)
+  CX=$(( BX0 + 36 * BDENS / 160 )); CY=$(( BY0 + 36 * BDENS / 160 ))
+else
+  D=$(adb shell wm density | tr -dc '0-9'); [ -z "$D" ] && D=240
+  CX=$(( 36 * D / 160 )); CY=$(( 1000 + 36 * D / 160 ))
 fi
-X1=$(echo "$BC" | cut -d, -f1); Y1=$(echo "$BC" | cut -d, -f2)
-X2=$(echo "$BC" | cut -d, -f3); Y2=$(echo "$BC" | cut -d, -f4)
-if [ -n "$X2" ] && [ -n "$Y2" ]; then CX=$(( (X1 + X2) / 2 )); CY=$(( (Y1 + Y2) / 2 )); else CX=$X1; CY=$Y1; fi
-echo "bubble center: $CX,$CY"
+echo "bubble center: $CX,$CY (logged at $BPOS density $BDENS)"
 
 adb shell screenrecord --time-limit 80 --bit-rate 6000000 /sdcard/demo.mp4 &
 REC=$!
@@ -121,6 +129,7 @@ MODE=panel
 # 3) first command through the floating panel
 adb shell input tap "$CX" "$CY"
 sleep 3
+adb shell dumpsys window windows | grep -i "Window{.*smallassistant" | head -4 || true
 adb shell input text 'open%ssettings'
 sleep 1
 adb shell input keyevent 66
