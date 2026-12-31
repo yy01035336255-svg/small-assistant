@@ -26,6 +26,7 @@ public class WakeWordListener {
     private boolean listening;
     private boolean enabled;
     private long lastTriggerAt;
+    private int failures;
 
     public WakeWordListener(Context context, Callback callback) {
         this.context = context.getApplicationContext();
@@ -94,12 +95,15 @@ public class WakeWordListener {
             listening = true;
         } catch (Exception e) {
             listening = false;
+            failures++;
         }
     }
 
     private void restartSoon() {
         listening = false;
-        handler.postDelayed(this::startListening, 1200);
+        // back off instead of hammering the recognizer, which can freeze a slow phone
+        long delay = Math.min(30000L, 1200L * (1L + failures));
+        handler.postDelayed(this::startListening, delay);
     }
 
     private void handleHeard(String text) {
@@ -141,11 +145,13 @@ public class WakeWordListener {
 
         @Override
         public void onError(int error) {
+            failures++;
             restartSoon();
         }
 
         @Override
         public void onResults(Bundle results) {
+            failures = 0;
             handleHeard(firstResult(results));
             restartSoon();
         }

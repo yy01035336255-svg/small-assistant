@@ -137,7 +137,7 @@ MODE=panel
 adb shell input tap "$CX" "$CY"
 sleep 3
 adb shell dumpsys window windows | grep -i "Window{.*smallassistant" | head -4 || true
-WCOUNT=$(adb shell dumpsys window windows | grep -ci "Window{.*smallassistant")
+WCOUNT=$(adb shell dumpsys window windows | grep -c "^  Window #.*smallassistant")
 echo "smallassistant windows: $WCOUNT"
 if [ "$WCOUNT" -lt 3 ]; then
   echo "PANEL_MODE_FAILED -> using the in-app command box"

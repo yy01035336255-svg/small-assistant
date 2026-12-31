@@ -10,6 +10,8 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Turns an Arabic sentence into concrete phone actions and reports each step back.
@@ -40,21 +42,31 @@ public class CommandEngine {
 
     private final Context context;
     private final SettingsStore settings;
-    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
 
     public CommandEngine(Context context) {
         this.context = context.getApplicationContext();
         this.settings = new SettingsStore(this.context);
     }
 
+    /** Runs off the main thread: scanning apps and walking the screen tree is slow. */
     public void execute(String raw, Callback callback) {
+        worker.execute(() -> executeBlocking(raw, callback));
+    }
+
+    private void reply(Callback callback, String text) {
+        mainHandler.post(() -> callback.onResult(text));
+    }
+
+    private void executeBlocking(String raw, Callback callback) {
         String text = raw == null ? "" : raw.trim();
         if (text.isEmpty()) {
-            callback.onResult("اكتب أمر الأول.");
+            reply(callback, "اكتب أمر الأول.");
             return;
         }
         if (LockState.isLocked(context)) {
-            callback.onResult(LockState.lockedMessage());
+            reply(callback, LockState.lockedMessage());
             return;
         }
         List<Step> steps = parseLocally(text);
@@ -66,7 +78,7 @@ public class CommandEngine {
             askModel(text, callback);
             return;
         }
-        callback.onResult("مش فاهم الأمر ده.\nجرب: افتح تيك توك · دوس على تسجيل الدخول · اكتب اسمك · ارجع · انزل · صور · اقرا الشاشة");
+        reply(callback, "مش فاهم الأمر ده.\nجرب: افتح تيك توك · دوس على تسجيل الدخول · اكتب اسمك · ارجع · انزل · صور · اقرا الشاشة");
     }
 
     // ------------------------------------------------------------ parsing
@@ -215,18 +227,18 @@ public class CommandEngine {
 
     private void runSteps(List<Step> steps, int index, List<String> lines, Callback callback) {
         if (index >= steps.size()) {
-            callback.onResult(String.join("\n", lines));
+            reply(callback, String.join("\n", lines));
             return;
         }
         Step step = steps.get(index);
         if (LockState.isLocked(context)) {
             lines.add(LockState.lockedMessage());
-            callback.onResult(String.join("\n", lines));
+            reply(callback, String.join("\n", lines));
             return;
         }
         if (needsAccessibility(step) && !AssistantAccessibilityService.isReady()) {
             lines.add("صلاحية الوصول مقفولة. افتح التطبيق وفعّلها الأول.");
-            callback.onResult(String.join("\n", lines));
+            reply(callback, String.join("\n", lines));
             return;
         }
         String line;
@@ -272,7 +284,7 @@ public class CommandEngine {
                 settings.setFrontCamera("front".equals(step.arg));
                 openCamera("front".equals(step.arg));
                 lines.add("بفتح الكاميرا وأصوّر.");
-                callback.onResult(String.join("\n", lines));
+                reply(callback, String.join("\n", lines));
                 return;
             case "say":
                 line = step.arg;
@@ -288,7 +300,11 @@ public class CommandEngine {
         if (line != null && !line.isEmpty()) {
             lines.add(line);
         }
-        handler.postDelayed(() -> runSteps(steps, index + 1, lines, callback), 500);
+        try {
+            Thread.sleep(500);
+        } catch (InterruptedException ignored) {
+        }
+        runSteps(steps, index + 1, lines, callback);
     }
 
     private boolean needsAccessibility(Step step) {
@@ -334,7 +350,7 @@ public class CommandEngine {
             public void onText(String text) {
                 List<Step> steps = parseModelSteps(text);
                 if (steps.isEmpty()) {
-                    callback.onResult("مش فاهم الأمر ده. جرب صيغة أبسط.");
+                    reply(callback, "مش فاهم الأمر ده. جرب صيغة أبسط.");
                     return;
                 }
                 runSteps(steps, 0, new ArrayList<>(), callback);
@@ -342,7 +358,7 @@ public class CommandEngine {
 
             @Override
             public void onError(String message) {
-                callback.onResult(message);
+                reply(callback, message);
             }
         });
     }
