@@ -153,10 +153,9 @@ else
   echo "PANEL_MODE_OK"
 fi
 
-# 4) camera, back lens, take a photo
+# 4) camera, back lens, take a photo (the panel already has focus here)
 if [ "$MODE" = "panel" ]; then
-  panel_focus
-  adb shell input text 'photo%sback'; sleep 1; adb shell input keyevent 66; sleep 14
+  adb shell input text 'photo%sback'; sleep 1; adb shell input keyevent 66; sleep 15
 else
   adb shell am start -n "$PKG/.MainActivity"; sleep 2; run_in_app 'photo%sback' 14
 fi
