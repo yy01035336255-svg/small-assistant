@@ -38,11 +38,58 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk small-assistant-1.0.apk
+          cp app/build/outputs/apk/debug/app-debug.apk small-assistant-1.1.apk
           if gh release view v1.0 >/dev/null 2>&1; then
-            gh release upload v1.0 small-assistant-1.0.apk --clobber
+            gh release upload v1.0 small-assistant-1.1.apk --clobber
           else
-            gh release create v1.0 small-assistant-1.0.apk \
-              --title "المساعد الصغير 1.0" \
+            gh release create v1.0 small-assistant-1.1.apk \
+              --title "المساعد الصغير 1.1" \
               --notes "APK تجريبي مبني تلقائيًا من GitHub Actions."
+          fi
+
+  demo:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: small-assistant-debug
+          path: apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run the scenario on an emulator and record it
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          disable-animations: true
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated -camera-front emulated
+          script: bash scripts/demo.sh apk/app-debug.apk
+
+      - name: Upload demo video
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo-video
+          path: demo.mp4
+          if-no-files-found: warn
+
+      - name: Add video to the release
+        if: always() && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ -f demo.mp4 ]; then
+            gh release view v1.0 >/dev/null 2>&1 || gh release create v1.0 --title "المساعد الصغير 1.1" --notes "APK + فيديو تجربة"
+            gh release upload v1.0 demo.mp4 --clobber
           fi

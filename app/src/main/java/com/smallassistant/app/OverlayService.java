@@ -345,6 +345,14 @@ public class OverlayService extends Service implements ResultBus.Listener {
         logScroll = panelView.findViewById(R.id.panelLogScroll);
 
         panelView.findViewById(R.id.panelSend).setOnClickListener(v -> sendCommand());
+        input.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+                    || (event != null && event.getKeyCode() == android.view.KeyEvent.KEYCODE_ENTER)) {
+                sendCommand();
+                return true;
+            }
+            return false;
+        });
         panelView.findViewById(R.id.panelClose).setOnClickListener(v -> closePanel());
         panelView.findViewById(R.id.panelStop).setOnClickListener(v -> {
             closePanel();
