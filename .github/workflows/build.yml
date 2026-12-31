@@ -74,14 +74,16 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated -camera-front emulated
-          script: bash scripts/demo.sh apk/app-debug.apk
+          script: bash scripts/demo.sh apk/app-debug.apk 2>&1 | tee demo.log
 
       - name: Upload demo video
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: demo-video
-          path: demo.mp4
+          path: |
+            demo.mp4
+            demo.log
           if-no-files-found: warn
 
       - name: Add video to the release
@@ -89,7 +91,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if [ -f demo.mp4 ]; then
-            gh release view v1.0 >/dev/null 2>&1 || gh release create v1.0 --title "المساعد الصغير 1.1" --notes "APK + فيديو تجربة"
-            gh release upload v1.0 demo.mp4 --clobber
-          fi
+          gh release view v1.0 >/dev/null 2>&1 || gh release create v1.0 --title "المساعد الصغير 1.1" --notes "APK + فيديو تجربة"
+          if [ -f demo.mp4 ]; then gh release upload v1.0 demo.mp4 --clobber; fi
+          if [ -f demo.log ]; then gh release upload v1.0 demo.log --clobber; fi

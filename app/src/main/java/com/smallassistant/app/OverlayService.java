@@ -34,6 +34,8 @@ public class OverlayService extends Service implements ResultBus.Listener {
     public static final String CHANNEL_ID = "assistant_overlay";
     public static final String ACTION_SHOW_PANEL = "com.smallassistant.app.SHOW_PANEL";
     public static final String ACTION_REFRESH = "com.smallassistant.app.REFRESH";
+    public static final String ACTION_RUN_COMMAND = "com.smallassistant.app.RUN_COMMAND";
+    public static final String EXTRA_COMMAND = "command";
     private static final int NOTIFICATION_ID = 42;
 
     private WindowManager windowManager;
@@ -76,7 +78,9 @@ public class OverlayService extends Service implements ResultBus.Listener {
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null) {
             String action = intent.getAction();
-            if (ACTION_SHOW_PANEL.equals(action)) {
+            if (ACTION_RUN_COMMAND.equals(action)) {
+                runCommand(intent.getStringExtra(EXTRA_COMMAND));
+            } else if (ACTION_SHOW_PANEL.equals(action)) {
                 showAssistant();
             } else if (ACTION_REFRESH.equals(action)) {
                 refreshListening();
@@ -403,9 +407,23 @@ public class OverlayService extends Service implements ResultBus.Listener {
             return;
         }
         input.setText("");
-        append("أنت: " + text);
+        runCommand(text);
+    }
+
+    /** Same path a typed command takes: show the panel, echo it, run it, print the answer. */
+    private void runCommand(String command) {
+        if (command == null || command.trim().isEmpty()) {
+            return;
+        }
+        if (panelView == null) {
+            if (!bubbleVisible) {
+                setBubbleVisible(true);
+            }
+            openPanel();
+        }
+        append("أنت: " + command.trim());
         startPulse();
-        engine.execute(text, result -> {
+        engine.execute(command.trim(), result -> {
             append(result);
             stopPulse();
         });
